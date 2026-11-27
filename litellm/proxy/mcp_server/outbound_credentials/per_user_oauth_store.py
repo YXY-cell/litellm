@@ -39,12 +39,14 @@ from litellm.proxy.mcp_server.outbound_credentials.oauth_token_store import (
     TokenCacheBackend,
     TokenStoreUnavailable,
 )
+from litellm.proxy.mcp_server.outbound_credentials.result import Result
 from litellm.proxy.mcp_server.outbound_credentials.runtime_refresh_coordinator import (
     runtime_refresh_coordinator,
 )
 from litellm.proxy.mcp_server.outbound_credentials.token_cache_codec import (
     OAuthTokenCacheCodec,
 )
+from litellm.proxy.mcp_server.outbound_credentials.types import CredError
 from litellm.proxy.mcp_server.outbound_credentials.v2_token_store import (
     V2PerUserTokenStore,
 )
@@ -140,13 +142,19 @@ async def _post_token_endpoint(
 
 
 def _redis_cache_is_available() -> bool:
-    from litellm.proxy.proxy_server import redis_usage_cache  # noqa: PLC0415
+    from litellm.proxy.proxy_server import (
+        redis_usage_cache,  # noqa: PLC0415
+    )
 
     return redis_usage_cache is not None
 
 
+def _runtime_result_coordinator() -> RefreshCoordinator[Result[OAuthToken, CredError]] | None:
+    return runtime_refresh_coordinator()
+
+
 def _runtime_backend_and_coordinator() -> tuple[
-    TokenCacheBackend | None, RefreshCoordinator[OAuthToken | None] | None, bool
+    TokenCacheBackend | None, RefreshCoordinator[Result[OAuthToken, CredError]] | None, bool
 ]:
     """The cross-replica cache + coordinator when Redis is wired, else ``(None, None, False)`` so the
     foundation's in-process defaults are used (a single replica needs no shared cache or lock).
@@ -155,9 +163,11 @@ def _runtime_backend_and_coordinator() -> tuple[
         decrypt_value_helper,
         encrypt_value_helper,
     )
-    from litellm.proxy.proxy_server import redis_usage_cache  # noqa: PLC0415
+    from litellm.proxy.proxy_server import (
+        redis_usage_cache,  # noqa: PLC0415
+    )
 
-    coordinator: Final = runtime_refresh_coordinator()
+    coordinator: Final = _runtime_result_coordinator()
     if coordinator is None or redis_usage_cache is None:
         return None, None, False
     codec: Final = OAuthTokenCacheCodec(
