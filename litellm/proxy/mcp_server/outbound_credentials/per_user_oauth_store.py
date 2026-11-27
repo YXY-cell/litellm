@@ -120,12 +120,14 @@ async def _post_token_endpoint(url: str, form: dict[str, str], headers: dict[str
 
 
 def _redis_cache_is_available() -> bool:
-    from litellm.proxy.proxy_server import user_api_key_cache  # noqa: PLC0415
+    from litellm.proxy.proxy_server import redis_usage_cache  # noqa: PLC0415
 
-    return user_api_key_cache.has_redis
+    return redis_usage_cache is not None
 
 
-def _runtime_backend_and_coordinator() -> tuple[TokenCacheBackend | None, RefreshCoordinator | None, bool]:
+def _runtime_backend_and_coordinator() -> tuple[
+    TokenCacheBackend | None, RefreshCoordinator[OAuthToken | None] | None, bool
+]:
     """The cross-replica cache + coordinator when Redis is wired, else ``(None, None, False)`` so the
     foundation's in-process defaults are used (a single replica needs no shared cache or lock).
     """
@@ -133,16 +135,16 @@ def _runtime_backend_and_coordinator() -> tuple[TokenCacheBackend | None, Refres
         decrypt_value_helper,
         encrypt_value_helper,
     )
-    from litellm.proxy.proxy_server import mcp_state_cache  # noqa: PLC0415
+    from litellm.proxy.proxy_server import redis_usage_cache  # noqa: PLC0415
 
     coordinator: Final = runtime_refresh_coordinator()
-    if coordinator is None:
+    if coordinator is None or redis_usage_cache is None:
         return None, None, False
     codec: Final = OAuthTokenCacheCodec(
         encrypt_value_helper,
         lambda blob: decrypt_value_helper(blob, "mcp_per_user_token", exception_type="debug"),
     )
-    backend: Final = DualCacheTokenCacheBackend(mcp_state_cache, codec)
+    backend: Final = DualCacheTokenCacheBackend(redis_usage_cache, codec)
     return backend, coordinator, True
 
 

@@ -410,3 +410,29 @@ async def test_expired_unverified_credential_never_reaches_refresh(monkeypatch):
     store = LazyPerUserOAuthTokenStore(lambda _: server, redis_available=lambda: False)
     assert await store.fetch("alice", "srv") is None
     post.assert_not_awaited()
+
+
+def test_redis_availability_reads_the_shared_usage_cache(monkeypatch) -> None:
+    from litellm.proxy import proxy_server
+    from litellm.proxy.mcp_server.outbound_credentials.per_user_oauth_store import _redis_cache_is_available
+
+    monkeypatch.setattr(proxy_server, "redis_usage_cache", object())
+    assert _redis_cache_is_available() is True
+    monkeypatch.setattr(proxy_server, "redis_usage_cache", None)
+    assert _redis_cache_is_available() is False
+
+
+def test_runtime_backend_uses_the_same_shared_usage_cache_as_the_coordinator(monkeypatch) -> None:
+    from litellm.proxy import proxy_server
+    from litellm.proxy.mcp_server.outbound_credentials import per_user_oauth_store
+
+    redis_cache = object()
+    coordinator = object()
+    monkeypatch.setattr(proxy_server, "redis_usage_cache", redis_cache)
+    monkeypatch.setattr(per_user_oauth_store, "runtime_refresh_coordinator", lambda: coordinator)
+
+    backend, actual_coordinator, uses_redis = per_user_oauth_store._runtime_backend_and_coordinator()
+
+    assert uses_redis is True
+    assert actual_coordinator is coordinator
+    assert backend is not None and backend.cache is redis_cache
